@@ -618,15 +618,35 @@ function fbApplyRemoteData(val){
    복잡한 추가대여 케이스에서 부작용이 발생해 임시 OFF.
    환불완료 학생 데이터는 환불 처리 시점에 정확히 처리하는 것이 정공법. */
 function _fixDataConsistency(){
-  // 월납 펜스가 미지정으로 잘못 저장된 경우 → 사용중으로 복구
   let fixed = 0;
+
+  // 1. 월납 펜스가 미지정으로 잘못 저장된 경우 → 사용중으로 복구
   Object.values(DATA.fences).forEach(function(f){
     if(f.type==='월납' && f.status==='미지정'){
       f.status='사용중';
       fixed++;
     }
   });
-  if(fixed>0) console.log('[fixDataConsistency] 월납 미지정 펜스 복구:', fixed+'개');
+
+  // 2. 패드에 fenceNum은 있는데 DATA.fences에 객체가 없는 경우 → 자동 생성
+  Object.values(DATA.pads).forEach(function(p){
+    if(!p.fenceNum) return;
+    if(!DATA.fences[p.fenceNum]){
+      const status = (p.status==='배부'||p.status==='대여중') ? '사용중' :
+                     (p.status==='창고'||p.status==='미지정') ? '사용중' : '사용중';
+      DATA.fences[p.fenceNum] = {
+        num: p.fenceNum,
+        type: p.type||'신규',
+        status: status,
+        padNum: p.num,
+        studentId: p.studentId||''
+      };
+      fixed++;
+      console.log('[fixDataConsistency] 펜스 객체 생성:', p.fenceNum, '(패드:', p.num+')');
+    }
+  });
+
+  if(fixed>0) console.log('[fixDataConsistency] 총', fixed+'건 복구');
 }
 
 // 기종별 전체 구성품 (대여 시작 시 default)
