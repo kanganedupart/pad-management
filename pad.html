@@ -628,16 +628,17 @@ function _fixDataConsistency(){
     }
   });
 
-  // 2. 패드에 fenceNum은 있는데 DATA.fences에 객체가 없는 경우 → 자동 생성
+  // 2. 패드에 fenceNum은 있는데 DATA.fences에 객체가 없는 경우 → 활성 패드만 복구
+  // 배부중/대여중인 패드만 대상 (퇴원/창고/환불대기는 제외)
+  const activePadStatus = ['배부','대여중'];
   Object.values(DATA.pads).forEach(function(p){
     if(!p.fenceNum) return;
+    if(!activePadStatus.includes(p.status)) return; // 활성 패드만
     if(!DATA.fences[p.fenceNum]){
-      const status = (p.status==='배부'||p.status==='대여중') ? '사용중' :
-                     (p.status==='창고'||p.status==='미지정') ? '사용중' : '사용중';
       DATA.fences[p.fenceNum] = {
         num: p.fenceNum,
         type: p.type||'신규',
-        status: status,
+        status: '사용중',
         padNum: p.num,
         studentId: p.studentId||''
       };
@@ -646,7 +647,31 @@ function _fixDataConsistency(){
     }
   });
 
-  if(fixed>0) console.log('[fixDataConsistency] 총', fixed+'건 복구');
+  // 3. 퇴원/환불완료 학생의 신규 패드 펜스가 살아있으면 → 삭제대기로 전환
+  // (이전 버그로 잘못 복구된 73건 정리)
+  let cleaned = 0;
+  Object.values(DATA.students).forEach(function(st){
+    // 퇴원/환불완료 학생만
+    const isDone = st.refundCompletedDate ||
+                   st.status==='재원(환불완료)' ||
+                   st.status==='퇴원';
+    if(!isDone) return;
+    (st.pads||[]).forEach(function(p){
+      if(p.type!=='신규') return;
+      const fkey = p.fenceNum||p.num;
+      const f = DATA.fences[fkey];
+      if(f && f.status==='사용중'){
+        f.status='삭제대기';
+        f.reason='퇴원처리_자동정리';
+        delete f.studentId;
+        cleaned++;
+        console.log('[fixDataConsistency] 삭제대기 전환:', fkey);
+      }
+    });
+  });
+
+  if(fixed>0) console.log('[fixDataConsistency] 복구:', fixed+'건');
+  if(cleaned>0) console.log('[fixDataConsistency] 삭제대기 전환:', cleaned+'건');
 }
 
 // 기종별 전체 구성품 (대여 시작 시 default)
