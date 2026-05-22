@@ -762,6 +762,7 @@ function calc(){
       // 환불대기 = 이미 창고에 물리적으로 있는 상태 → 재고로 집계
       if(p.status==='창고'||p.status==='환불대기') s.monthlyStorage++;
       if(p.status==='퇴원미반납') s.monthlyUnreturned++;
+      if((p.status==='창고')&&!p.fenceNum) s.monthlyUnpairedFence=(s.monthlyUnpairedFence||0)+1;
       // 환불대기 카운트는 학생 기준으로만 (아래에서 처리, 중복 카운트 방지)
     }
   });
@@ -1244,7 +1245,7 @@ function renderDashboard(){
       <div class="dash-card" onclick="gotoInventory('monthly')">
         <div class="dash-label">월납 <span style="font-size:10px;color:var(--text-light);font-weight:500;margin-left:4px">총 ${s.monthlyAssigned+s.monthlyStorage+s.tuebanUnreturned+s.refundWaiting}대</span></div>
         <div class="dash-main"><span class="dash-num">${s.monthlyStorage}</span><span class="dash-unit">대 대여 가능</span></div>
-        <div class="dash-sub">대여중 <b>${s.monthlyAssigned}</b>대${s.refundWaiting>0?` · 환불대기 <b>${s.refundWaiting}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}</div>
+        <div class="dash-sub">대여중 <b>${s.monthlyAssigned}</b>대${s.refundWaiting>0?` · 환불대기 <b>${s.refundWaiting}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}${s.monthlyUnpairedFence>0?` · <b style="color:var(--warning)">펜스없음 ${s.monthlyUnpairedFence}대</b>`:''}</div>
       </div>
       <div class="dash-card ${s.brokenWaiting>0?'warn':''}" onclick="gotoInventory('broken')">
         <div class="dash-label">파손·고장 <span class="dash-tag">별도</span></div>
@@ -3637,6 +3638,7 @@ function renderInvList(){
   const mInUse=mAll.filter(p=>p.status==='대여중').length;
   const mUnreturned=mAll.filter(p=>p.status==='퇴원미반납').length;
   const mRefundWait=mAll.filter(p=>p.status==='환불대기').length;
+  const mUnpairedFence=mAll.filter(p=>p.status==='창고'&&!p.fenceNum).length;
   const mTotal=mAll.length;
 
   // 무료
@@ -3678,7 +3680,7 @@ function renderInvList(){
       <div class="dash-card" onclick="STATE.inventory.tab='monthly';showPage('inventory')" style="cursor:pointer">
         <div class="dash-label">월납 <span style="font-size:10px;color:var(--text-light);font-weight:500;margin-left:4px">총 ${mTotal}대</span></div>
         <div class="dash-main"><span class="dash-num">${mStorage}</span><span class="dash-unit">대 대여 가능</span></div>
-        <div class="dash-sub">대여중 <b>${mInUse}</b>대${mRefundWait>0?` · 환불대기 <b>${mRefundWait}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}</div>
+        <div class="dash-sub">대여중 <b>${mInUse}</b>대${mRefundWait>0?` · 환불대기 <b>${mRefundWait}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}${mUnpairedFence>0?` · <b style="color:var(--warning)">펜스없음 ${mUnpairedFence}대</b>`:''}</div>
       </div>
       <div class="dash-card" onclick="STATE.inventory.tab='free';showPage('inventory')" style="cursor:pointer">
         <div class="dash-label">무료 <span style="font-size:10px;color:var(--text-light);font-weight:500;margin-left:4px">총 ${fTotal}대</span></div>
@@ -3709,7 +3711,7 @@ function renderInvList(){
       <div class="dash-card" style="max-width:500px">
         <div class="dash-label">월납 <span style="font-size:10px;color:var(--text-light);font-weight:500;margin-left:4px">총 ${mTotal}대</span></div>
         <div class="dash-main"><span class="dash-num">${mStorage}</span><span class="dash-unit">대 대여 가능</span></div>
-        <div class="dash-sub">대여중 <b>${mInUse}</b>대${mRefundWait>0?` · 환불대기 <b>${mRefundWait}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}</div>
+        <div class="dash-sub">대여중 <b>${mInUse}</b>대${mRefundWait>0?` · 환불대기 <b>${mRefundWait}</b>대 <span style="color:var(--text-light);font-size:11px">(창고 포함)</span>`:''}${mUnpairedFence>0?` · <b style="color:var(--warning)">펜스없음 ${mUnpairedFence}대</b>`:''}</div>
       </div>
     </div>`;
   }
@@ -3760,10 +3762,46 @@ function renderInvList(){
           const btnLabel = p.type==='무료'?'대여':'배부';
           actions+=`<button class="btn btn-sm btn-primary" onclick="showPage('${targetPage}')">${btnLabel} 이동</button>`;
         }
+        // 월납 창고 패드 + 펜스 있으면 → 펜스 해제 버튼 (신규에 재활용 목적)
+        if(p.type==='월납' && p.status==='창고' && p.fenceNum && canEdit()){
+          actions+=` <button class="btn btn-sm" style="border:1px solid var(--danger);color:var(--danger)" onclick="openMonthlyFenceRelease('${p.num}')">펜스 해제</button>`;
+        }
         return `<tr><td><b>${p.num}</b></td><td><span class="pad-model-small">${p.model||'A9'}</span></td><td><span class="badge badge-${p.type==='신규'?'blue':p.type==='월납'?'teal':'gray'}">${p.type}</span></td><td>${statusLabel(p.status)}</td><td>${p.studentId?`<span class="clickable" onclick="openStudentModal('${p.studentId}')">${p.studentId}</span>`:'—'}</td><td style="font-size:12px">${fenceDisplay}</td><td style="font-size:12px;color:var(--text-muted)">${p.assignedDate||'—'}</td><td style="font-size:12px;color:var(--text-muted)">${p.assignedBy||'—'}</td><td>${actions}</td></tr>`;
       }).join(''):'<tr><td colspan="9" class="tbl-empty">결과 없음</td></tr>'}
     </tbody></table>
     ${filtered.length>I.limit?`<div class="load-more-wrap">총 ${filtered.length}건 중 ${show.length}건<br><button class="btn" onclick="STATE.inventory.limit+=30;showPage('inventory')">더 보기</button></div>`:''}`;
+}
+
+/* 월납 펜스 해제 - 신규 패드에 재활용 목적 */
+function openMonthlyFenceRelease(padNum){
+  const p=DATA.pads[padNum];
+  if(!p){toast('패드 없음','error');return}
+  if(!p.fenceNum){toast('펜스가 없습니다','error');return}
+  const fenceNum=p.fenceNum;
+  ask('월납 펜스 해제',
+    `월납 패드 <b>${padNum}</b>의 펜스 <b>${fenceNum}</b>을 해제합니다.<br><br>`
+    +`• 이 패드는 펜스 없는 상태가 됩니다<br>`
+    +`• 해제된 펜스는 <b>여유펜스(신규용)</b>로 이동합니다<br>`
+    +`• 나중에 다시 매칭 가능합니다`,
+    '해제','danger',()=>{
+    // 패드에서 fenceNum 제거
+    delete p.fenceNum;
+    // 펜스 객체 → 신규 미지정(여유펜스)으로 전환
+    if(DATA.fences[fenceNum]){
+      DATA.fences[fenceNum].type='신규';
+      DATA.fences[fenceNum].status='미지정';
+      DATA.fences[fenceNum].prevNum=fenceNum;
+      delete DATA.fences[fenceNum].padNum;
+      delete DATA.fences[fenceNum].studentId;
+    } else {
+      // 펜스 객체 없으면 새로 생성
+      DATA.fences[fenceNum]={num:fenceNum,type:'신규',status:'미지정',prevNum:fenceNum};
+    }
+    addHistory('월납','펜스해제','월납 패드 '+padNum+' 펜스 '+fenceNum+' 해제 → 여유펜스',null,padNum);
+    fbSave();
+    toast('펜스 '+fenceNum+' 해제 완료 → 여유펜스로 이동','success');
+    showPage('inventory');
+  });
 }
 
 /* 펜스 부여 모달 - 펜스 없는 창고 패드에 펜스 할당 */
@@ -3771,7 +3809,7 @@ function openFenceAssignModal(padNum){
   const p=DATA.pads[padNum];
   if(!p){toast('패드 없음','error');return}
   if(p.fenceNum){toast('이미 펜스가 있습니다','error');return}
-  const freeFences=Object.values(DATA.fences).filter(f=>f.status==='미지정'&&f.type===p.type);
+  const freeFences=Object.values(DATA.fences).filter(f=>f.status==='미지정');
   openModal(`
     <div class="modal-title">펜스 부여 — ${padNum}</div>
     <div class="modal-desc">
@@ -6021,7 +6059,7 @@ function intakeSave(){
   const type=document.getElementById('intake_type').value;
   const model=document.getElementById('intake_model').value;
   const isStaff = type==='무료' && document.getElementById('intake_staff')?.checked;
-  const fence=isStaff ? '' : (document.getElementById('intake_fence').value.trim()||num);
+  const fence=isStaff ? '' : document.getElementById('intake_fence').value.trim();
   if(!num){toast('패드번호 필수','error');return}
   if(DATA.pads[num]){toast(num+' 이미 존재','error');return}
   const before=Object.values(DATA.pads).filter(p=>p.type===type).length;
@@ -6029,9 +6067,11 @@ function intakeSave(){
   const defaultStatus = isStaff ? '직원사용' : (type==='무료'?'보관':'창고');
   DATA.pads[num]={num,type,model,status:defaultStatus,intakeDate:todayStr(),intakeBy:currentUser};
   if(!isStaff){
-    DATA.pads[num].fenceNum=fence;
-    if(type!=='무료'&&!DATA.fences[fence]){
-      DATA.fences[fence]={num:fence,type,status:type==='월납'?'사용중':'미지정',padNum:num};
+    if(fence){
+      DATA.pads[num].fenceNum=fence;
+      if(type!=='무료'&&!DATA.fences[fence]){
+        DATA.fences[fence]={num:fence,type,status:type==='월납'?'사용중':'미지정',padNum:num};
+      }
     }
   }
   const after=Object.values(DATA.pads).filter(p=>p.type===type).length;
@@ -6073,10 +6113,11 @@ function intakeUpload(){
       if(DATA.pads[num]){errs.push(`${idx+2}행: ${num} 이미 존재`);return}
       if(!['신규','월납','무료'].includes(type)){errs.push(`${idx+2}행: 종류 오류 (${type})`);return}
       if(!MODELS[model]){errs.push(`${idx+2}행: 알 수 없는 기종 (${model})`);return}
-      const fnum=fence||num;
+      const fnum=fence||'';
       const status=type==='무료'?'보관':'창고';
-      DATA.pads[num]={num,type,model,status,fenceNum:fnum,intakeDate:todayStr(),intakeBy:currentUser};
-      if(type!=='무료'&&!DATA.fences[fnum]){
+      DATA.pads[num]={num,type,model,status,intakeDate:todayStr(),intakeBy:currentUser};
+      if(fnum){ DATA.pads[num].fenceNum=fnum; }
+      if(fnum&&type!=='무료'&&!DATA.fences[fnum]){
         DATA.fences[fnum]={num:fnum,type,status:type==='월납'?'사용중':'미지정',padNum:num};
       }
       added[type]++;
