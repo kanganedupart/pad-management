@@ -4374,10 +4374,26 @@ function dlInvExcel(){
   if(I.status) pads=pads.filter(p=>p.status===I.status);
   if(I.by){const q=I.by.toLowerCase();pads=pads.filter(p=>p.assignedBy?.toLowerCase().includes(q))}
   if(I.from||I.to) pads=pads.filter(p=>dateInRange(p.assignedDate,I.from,I.to));
+  // 학생이 안 붙은 패드(창고 등)도 공란 대신 '직전 사용 학생 + 환불완료' 등을 표시
+  const lastUser={};
+  Object.values(DATA.students).forEach(s=>{
+    (s.pads||[]).forEach(e=>{
+      if(!e.archived||!e.num) return;
+      const d=e.refundCompletedDate||s.refundCompletedDate||'';
+      if(!lastUser[e.num]||d>=lastUser[e.num].date) lastUser[e.num]={name:s.name,date:d,stage:e.archivedStage||'환불완료'};
+    });
+  });
+  const siteLabel=function(p,st){
+    if(st) return getStudentDisplayStatus(st).label;
+    if(p.studentId) return '학생정보 없음('+p.studentId+')';
+    if(p.type==='무료') return '';
+    const lu=lastUser[p.num];
+    return lu ? (lu.stage+' · 직전 사용 '+lu.name) : '창고(사용 이력 없음)';
+  };
   const rows=[['번호','기종','종류','상태','학생','반','펜스','배부일','담당','학생상태(사이트기준)']];
   pads.forEach(p=>{
     const st=DATA.students[p.studentId];
-    rows.push([p.num,p.model||'',p.type,p.status,p.studentId||'',st?.class||'',p.fenceNum||'',p.assignedDate||'',p.assignedBy||'',st?getStudentDisplayStatus(st).label:'']);
+    rows.push([p.num,p.model||'',p.type,p.status,p.studentId||'',st?.class||'',p.fenceNum||'',p.assignedDate||'',p.assignedBy||'',siteLabel(p,st)]);
   });
   downloadCSV('재고_'+I.tab+'_'+todayStr()+'.csv',rows);
 }
